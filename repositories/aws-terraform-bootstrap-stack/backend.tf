@@ -1,15 +1,15 @@
 terraform {
   # backend "s3" {
-  #   bucket         = "PLACEHOLDER_S3_BACKEND_BUCKET"
-  #   key            = "terraform-backend-infra/terraform.tfstate"
-  #   region         = "PLACEHOLDER_AWS_REGION"
-  #   dynamodb_table = "PLACEHOLDER_DYNAMODB_LOCKS_TABLE"
-  #   encrypt        = true
+  #   bucket       = "PLACEHOLDER_S3_BACKEND_BUCKET"
+  #   key          = "terraform-backend-infra/terraform.tfstate"
+  #   region       = "PLACEHOLDER_AWS_REGION"
+  #   use_lockfile = true
+  #   encrypt      = true
   # }
 }
 
 /*
-Note: The backend configuration is commented out to allow for easier initial setup and testing.
-To enable remote state management, uncomment the backend block and replace the placeholder values
-with actual values specific to your AWS environment.
+Note: The backend configuration is commented out for the initial local bootstrap.
+After the first local apply creates the S3 state bucket, uncomment the backend block
+and run `terraform init` to migrate local state into the S3 backend.
 */

@@ -2,13 +2,7 @@ name: Terraform Module Publisher 🚀
 
 on:
   push:
-    branches: [ main ]
   workflow_dispatch:
-    inputs:
-      publish_stable:
-        description: "Also publish to the 'stable/' path (dispatch only)"
-        type: boolean
-        default: true
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -26,5 +20,3 @@ jobs:
       id-token: write
       contents: read
     secrets: inherit
-    with:
-      publish_stable: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_stable || false }}

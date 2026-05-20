@@ -1,6 +1,7 @@
 name: Terraform Operations
 
 on:
+  push:
   workflow_dispatch:
     inputs:
       action:
@@ -21,6 +22,4 @@ jobs:
   deploy:
     uses: PLACEHOLDER_GITHUB_USER_IDENTIFIER/reusable-workflows/.github/workflows/terraform-operations.yml@main
     with:
-      terraform_action: ${{ inputs.action }}
-      # Optional: Override other defaults if necessary
-
+      terraform_action: ${{ github.event_name == 'workflow_dispatch' && inputs.action || 'plan' }}

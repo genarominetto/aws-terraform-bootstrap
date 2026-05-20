@@ -13,7 +13,6 @@ module "remote_state_backend" {
   source = "./modules/remote_state_backend"
 
   tf_state_bucket_name               = "PLACEHOLDER_S3_BACKEND_BUCKET"
-  tf_lock_table_name                 = "PLACEHOLDER_DYNAMODB_LOCKS_TABLE"
   noncurrent_version_expiration_days = 365 * 5
 }
 

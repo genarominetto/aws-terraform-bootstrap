@@ -5,6 +5,7 @@ ARG USERNAME=vscode
 ARG USER_UID=1000
 ARG USER_GID=1000
 ARG TARGETARCH
+ARG TERRAFORM_VERSION=1.15.3
 
 # Base tooling
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -33,13 +34,16 @@ RUN ARCH="$(case "$TARGETARCH" in \
 # -----------------------
 # Install Terraform CLI
 # -----------------------
-RUN curl -fsSL https://apt.releases.hashicorp.com/gpg \
-    | gpg --dearmor -o /usr/share/keyrings/hashicorp-archive-keyring.gpg \
- && echo "deb [signed-by=/usr/share/keyrings/hashicorp-archive-keyring.gpg] \
-    https://apt.releases.hashicorp.com $(lsb_release -cs) main" \
-    > /etc/apt/sources.list.d/hashicorp.list \
- && apt-get update && apt-get install -y terraform \
- && rm -rf /var/lib/apt/lists/*
+RUN TF_ARCH="$(case "$TARGETARCH" in \
+        "amd64") echo "amd64" ;; \
+        "arm64") echo "arm64" ;; \
+        *) echo "amd64" ;; \
+    esac)" \
+ && curl -fsSL "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_${TF_ARCH}.zip" -o "/tmp/terraform.zip" \
+ && unzip -q /tmp/terraform.zip -d /usr/local/bin \
+ && chmod +x /usr/local/bin/terraform \
+ && rm -f /tmp/terraform.zip \
+ && terraform version
 
 # Optional: shell completion hints
 RUN echo 'complete -C /usr/local/bin/aws_completer aws' >> /etc/bash.bashrc || true \

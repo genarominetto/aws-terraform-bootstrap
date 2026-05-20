@@ -1,39 +1,55 @@
 # Terraform account bootstrap tutorial
 
-This file describe sequence for dev engineer use.
+This repository is a teaching template for bootstrapping Terraform on AWS with GitHub Actions.
+
+The goal is not to hide the workflow. Students should see the important moving parts:
+
+- local bootstrap execution
+- an S3 remote state bucket
+- S3-native state locking with Terraform lockfiles
+- a Terraform modules bucket
+- GitHub OIDC federation
+- reusable GitHub Actions workflows
+- S3-based Terraform module publishing and consumption
 
 ## 1. Prerequisites
 
-- use one AWS account
-- use one GitHub account
+Use one AWS account and one GitHub user or organization.
 
-Tools:
+Required tools:
 
-- use web browser for GitHub
-- use Terraform CLI in host or use VS Code devcontainer in `repositories/aws-terraform-bootstrap-stack`
+- web browser for AWS and GitHub
+- Terraform CLI `1.15.3`, either on the host or in the VS Code devcontainer under `repositories/aws-terraform-bootstrap-stack`
+- AWS CLI, either on the host or in the devcontainer
 
-## 2. Fill placeholders form
+Terraform configuration in this template pins:
+
+- Terraform CLI: `1.15.3`
+- AWS provider: `6.44.0`
+
+## 2. Fill the placeholders form
 
 File: `PLACEHOLDERS.json`
 
 Keys:
 
 - `PLACEHOLDER_S3_BACKEND_BUCKET`
-- `PLACEHOLDER_DYNAMODB_LOCKS_TABLE`
 - `PLACEHOLDER_S3_MODULES_BUCKET`
 - `PLACEHOLDER_GITHUB_USER_IDENTIFIER`
 - `PLACEHOLDER_AWS_REGION`
 - `PLACEHOLDER_AWS_ACCOUNT_ID`
 
-Note:
+Notes:
 
-- It is recommended to include a common fixed prefix at the beginning of all bucket names to ensure that the bucket name is unique across AWS.
+- S3 bucket names must be globally unique.
+- Use a fixed personal, team, or organization prefix for the two S3 bucket names.
+- There is no DynamoDB lock table placeholder. Terraform state locking uses the S3 backend `use_lockfile = true` setting.
 
 Action:
 
-- open file
-- write value for each key
-- keep file for reference
+- open `PLACEHOLDERS.json`
+- set each value
+- keep the file for reference while replacing placeholders
 
 ## 3. Replace placeholders in repositories
 
@@ -47,22 +63,26 @@ Scope:
 Action:
 
 - search each placeholder string
-- replace with value from `PLACEHOLDERS.json`
-- confirm search show zero matches for placeholder strings
+- replace it with the value from `PLACEHOLDERS.json`
+- confirm the search returns zero remaining matches for placeholder strings
 
-## 4. Create IAM user for bootstrap
+Do not replace `PLACEHOLDER_AWS_ACCESS_KEY` or `PLACEHOLDER_AWS_SECRET_ACCESS_KEY` globally. Those values are only used in the local devcontainer credential file for the initial bootstrap phase.
+
+## 4. Create the temporary IAM user for local bootstrap
 
 Purpose:
 
-- use user for first Terraform apply
-- delete user after OIDC path work
+- use this user only for the first local Terraform apply
+- delete the user after GitHub OIDC execution works
 
-Action in AWS console:
+Action in the AWS console:
 
-- create IAM user
-- attach `AdministratorAccess` policy
-- create access key
-- store access key id and secret access key
+- create an IAM user
+- attach the `AdministratorAccess` policy
+- create an access key
+- store the access key ID and secret access key temporarily
+
+This is intentionally explicit so students can see why a bootstrap credential is needed before OIDC exists.
 
 ## 5. Configure devcontainer credentials
 
@@ -72,22 +92,27 @@ File: `.devcontainer/vars.env`
 
 Action:
 
-- set `aws_access_key_id` with IAM user key id
-- set `aws_secret_access_key` with IAM user secret
-- set `aws_default_region` with region value
+- set `aws_access_key_id` with the temporary IAM user access key ID
+- set `aws_secret_access_key` with the temporary IAM user secret access key
+- set `aws_default_region` with the selected AWS region
 
 In VS Code:
 
 - open folder `repositories/aws-terraform-bootstrap-stack`
-- reopen folder in container
+- reopen the folder in the container
 
-In container shell:
+In the container shell:
 
-- run `aws sts get-caller-identity`
+```bash
+aws sts get-caller-identity
+terraform version
+```
 
-## 6. Run bootstrap stack locally
+Expected Terraform version: `1.15.3`.
 
-In container or host:
+## 6. Run the bootstrap stack locally
+
+In the container or on the host:
 
 ```bash
 cd repositories/aws-terraform-bootstrap-stack
@@ -98,31 +123,47 @@ terraform apply
 
 Result:
 
-- create state bucket
-- create lock table
-- create modules bucket
-- create GitHub OIDC provider and role
+- creates the S3 state bucket
+- creates the S3 modules bucket
+- creates the GitHub OIDC provider
+- creates the GitHub Actions IAM role
 
-## 7. Configure backend and migrate state
+The bootstrap stack no longer creates a DynamoDB lock table. Terraform state locking is handled by the S3 backend lockfile feature after remote state is enabled.
+
+## 7. Configure the bootstrap backend and migrate state
 
 File: `repositories/aws-terraform-bootstrap-stack/backend.tf`
 
 Action:
 
-- uncomment `backend "s3"` block
-- set bucket name, key, table name, region with real values
+- uncomment the `backend "s3"` block
+- set the bucket name and region with real values
+- keep `use_lockfile = true`
+- keep `encrypt = true`
 
-Note:
+Backend example:
 
-- `key` field define path for state object in bucket
+```hcl
+terraform {
+  backend "s3" {
+    bucket       = "PLACEHOLDER_S3_BACKEND_BUCKET"
+    key          = "terraform-backend-infra/terraform.tfstate"
+    region       = "PLACEHOLDER_AWS_REGION"
+    use_lockfile = true
+    encrypt      = true
+  }
+}
+```
 
-Command:
+The `key` field defines the state object path inside the S3 bucket.
+
+Run:
 
 ```bash
 terraform init
 ```
 
-- answer `yes` for state migration question
+When Terraform asks about state migration, answer `yes`.
 
 ## 8. Push repositories to GitHub
 
@@ -135,33 +176,63 @@ Create repositories under `PLACEHOLDER_GITHUB_USER_IDENTIFIER` in this order:
 
 For each folder in `repositories`:
 
-- init git repository
-- set remote to GitHub repository
+- initialize a Git repository
+- set the remote to the matching GitHub repository
 - commit files
-- push to `main` branch
+- push to the `main` branch
 
-## 9. Run GitHub workflows
+## 9. Understand the GitHub workflows
 
-1. In `reusable-workflows` no manual step use.
-2. In `aws-terraform-bootstrap-stack` run workflow `Terraform Operations` with `plan` and `apply`.
-3. In `tfmod-aws-sqs-queue` run workflow `Terraform Module Publisher`.
-4. In `aws-my-example-queue` run workflow `Terraform Operations` with `plan` and `apply`.
+`reusable-workflows` contains the shared CI/CD logic. The other repositories call those reusable workflows.
+
+Terraform stack repositories:
+
+| Trigger | Terraform action |
+|---|---|
+| `push` | `plan` |
+| manual dispatch with `plan` | `plan` |
+| manual dispatch with `apply` | `apply` |
+| manual dispatch with `destroy` | `destroy` |
+
+Module repository publishing:
+
+| Event | Published module paths |
+|---|---|
+| branch push | `latest`, date-based path |
+| Git tag push | `latest`, date-based path, Git tag path |
+| manual dispatch | `latest`, date-based path |
+
+The previous `stable` publishing path has been removed.
+
+## 10. Run GitHub workflows
+
+1. In `reusable-workflows`, no manual operation is required.
+2. In `aws-terraform-bootstrap-stack`, pushes run `plan` automatically. Run manual `apply` after reviewing the plan.
+3. In `tfmod-aws-sqs-queue`, push to publish the module to S3. Push a Git tag such as `v1.0.0` to publish that tag path as well.
+4. In `aws-my-example-queue`, pushes run `plan` automatically. Run manual `apply` after the module has been published.
 
 Workflows:
 
-- use GitHub OIDC provider
+- use the GitHub OIDC provider
 - assume IAM role `github-actions-admin-role`
-- use S3 backend for state
-- read SQS module from modules bucket
+- use the S3 backend for state
+- use S3-native backend lockfiles
+- read the SQS module from the modules bucket
 
-## 10. Remove IAM user and secrets
+## 11. Remove the temporary IAM user and secrets
 
-After flows work:
+After GitHub Actions workflows work:
 
-- delete IAM user access key
-- delete IAM user
-- clean `.devcontainer/vars.env` or host credentials files
+- delete the IAM user access key
+- delete the IAM user
+- clean `.devcontainer/vars.env` or host credential files
 
-From this point:
+From this point forward, use Terraform through GitHub Actions or through an OIDC-based local configuration.
 
-- use Terraform through GitHub Actions or through OIDC based local configuration
+## 12. Breaking changes from the previous template
+
+- DynamoDB state locking is removed.
+- S3 backends use `use_lockfile = true`.
+- The DynamoDB lock table placeholder is removed.
+- Module publishing no longer writes a `stable` path.
+- Terraform stack repositories run `plan` automatically on push.

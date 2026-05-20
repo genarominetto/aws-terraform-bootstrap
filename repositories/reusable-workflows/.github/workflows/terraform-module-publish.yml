@@ -6,57 +6,50 @@ on:
       tf_version:
         description: 'Terraform CLI version to install'
         required: false
-        default: '1.7.0'
+        default: '1.15.3'
         type: string
-      publish_stable:
-        description: 'If true, also publishes to the /stable path'
-        required: false
-        default: false
-        type: boolean
 
 permissions:
-  id-token: write   # Required for OIDC
-  contents: read    # Required for checkout
+  id-token: write
+  contents: read
 
 jobs:
   publish:
     name: Terraform Module Publisher 🚀
     runs-on: ubuntu-latest
     environment:
-      name: 'production' # ⬅️ HARDCODED
-    
+      name: 'production'
+
     permissions:
       id-token: write
       contents: read
 
     env:
-      # ⬇️ Hardcoded Values
       AWS_REGION: 'PLACEHOLDER_AWS_REGION'
       S3_BUCKET: 'PLACEHOLDER_S3_MODULES_BUCKET'
       AWS_ROLE_ARN: 'arn:aws:iam::PLACEHOLDER_AWS_ACCOUNT_ID:role/github-actions-admin-role'
       MODULE_DIR: 'module'
-      TZ: Europe/Madrid
-
-      # ⬇️ Values from Inputs
-      TF_CLI_VERSION: ${{ inputs.tf_version }}
-      PUBLISH_STABLE: ${{ inputs.publish_stable }}
-
-      # ➡️ Derived variable (static)
       TF_WORKING_DIR: 'module'
+      TF_CLI_VERSION: ${{ inputs.tf_version }}
+      TZ: Europe/Madrid
 
     steps:
       - name: "👋 Checkout"
         uses: actions/checkout@v4
 
-      - name: "🏷️ Set Module Name"
+      - name: "🏷️ Set Module Metadata"
         shell: bash
         run: |
+          set -euo pipefail
           echo "MODULE_NAME=${GITHUB_REPOSITORY##*/}" >> "$GITHUB_ENV"
-
-      - name: "📅 Set Date Path"
-        shell: bash
-        run: |
           echo "DATE_PATH=$(date -u +'%Y/%m/%d')" >> "$GITHUB_ENV"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            echo "TAG_PATH=${GITHUB_REF_NAME}" >> "$GITHUB_ENV"
+            echo "IS_TAG=true" >> "$GITHUB_ENV"
+          else
+            echo "TAG_PATH=" >> "$GITHUB_ENV"
+            echo "IS_TAG=false" >> "$GITHUB_ENV"
+          fi
 
       - name: "🔐 Configure AWS credentials (OIDC)"
         uses: aws-actions/configure-aws-credentials@v4
@@ -68,13 +61,13 @@ jobs:
         uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: ${{ env.TF_CLI_VERSION }}
-      
+
       - name: "🧹 Terraform fmt (check)"
         id: fmt
         shell: bash
         run: |
           set -euo pipefail
-          T0=$(date +%s) # <-- *** THIS IS THE FIX ***
+          T0=$(date +%s)
           terraform fmt -check -recursive "${MODULE_DIR}"
           T1=$(date +%s)
           echo "secs=$((T1-T0))" >> "$GITHUB_OUTPUT"
@@ -176,7 +169,6 @@ jobs:
           echo "path=${OUT}" >> "$GITHUB_OUTPUT"
 
       - name: "📦 Install tree (for directory structure)"
-        id: tree
         shell: bash
         run: |
           set -euo pipefail
@@ -192,8 +184,6 @@ jobs:
           SRC_DIR: ${{ env.MODULE_DIR }}
           BUCKET: ${{ env.S3_BUCKET }}
           MOD_NAME: ${{ env.MODULE_NAME }}
-          # DATE_PATH comes from "Set Date Path" step
-          # PUBLISH_STABLE comes from job env
         run: |
           set -euo pipefail
           T0=$(date +%s)
@@ -203,7 +193,6 @@ jobs:
             exit 1
           fi
 
-          # Clean transient Terraform files before sync
           rm -rf "$SRC_DIR/.terraform" || true
           rm -f  "$SRC_DIR/.terraform.lock.hcl" || true
 
@@ -224,15 +213,14 @@ jobs:
 
           DATE_OK="false"
           LATEST_OK="false"
-          STABLE_OK="skipped"
+          TAG_OK="skipped"
 
           if sync_prefix "${DATE_PATH}"; then DATE_OK="true"; fi
           if sync_prefix "latest"; then LATEST_OK="true"; fi
-          if [ "${PUBLISH_STABLE}" = "true" ]; then
-            if sync_prefix "stable"; then STABLE_OK="true"; else STABLE_OK="false"; fi
+          if [ "${IS_TAG}" = "true" ]; then
+            if sync_prefix "${TAG_PATH}"; then TAG_OK="true"; else TAG_OK="false"; fi
           fi
 
-          # Count objects under date path (coerce None -> 0)
           DATE_COUNT_RAW="$(aws s3api list-objects-v2 --bucket "${BUCKET}" --prefix "${MOD_NAME}/${DATE_PATH}/" --query 'KeyCount' --output text || echo 0)"
           if [ "${DATE_COUNT_RAW}" = "None" ] || [ -z "${DATE_COUNT_RAW}" ]; then DATE_COUNT_RAW=0; fi
           DATE_COUNT="${DATE_COUNT_RAW}"
@@ -240,7 +228,8 @@ jobs:
           T1=$(date +%s)
           echo "date_ok=${DATE_OK}" >> "$GITHUB_OUTPUT"
           echo "latest_ok=${LATEST_OK}" >> "$GITHUB_OUTPUT"
-          echo "stable_ok=${STABLE_OK}" >> "$GITHUB_OUTPUT"
+          echo "tag_ok=${TAG_OK}" >> "$GITHUB_OUTPUT"
+          echo "tag_path=${TAG_PATH}" >> "$GITHUB_OUTPUT"
           echo "date_count=${DATE_COUNT}" >> "$GITHUB_OUTPUT"
           echo "secs=$((T1-T0))" >> "$GITHUB_OUTPUT"
 
@@ -249,7 +238,6 @@ jobs:
         id: final_summary
         shell: bash
         env:
-          # Status from earlier steps
           PREFLIGHT_OK: ${{ steps.preflight.outputs.ok }}
           VALIDATE_SECS: ${{ steps.validate.outputs.secs }}
           PREFLIGHT_SECS: ${{ steps.preflight.outputs.secs }}
@@ -258,10 +246,10 @@ jobs:
           DOCS_GENERATED: ${{ steps.tfdocs_backup.outputs.generated }}
           DATE_OK: ${{ steps.publish.outputs.date_ok }}
           LATEST_OK: ${{ steps.publish.outputs.latest_ok }}
-          STABLE_OK: ${{ steps.publish.outputs.stable_ok }}
+          TAG_OK: ${{ steps.publish.outputs.tag_ok }}
+          TAG_PATH: ${{ steps.publish.outputs.tag_path }}
           DATE_COUNT: ${{ steps.publish.outputs.date_count }}
           TFDOCS_REPORT_PATH: ${{ steps.tfdocs_report.outputs.path }}
-          # GitHub context
           GH_EVENT: ${{ github.event_name }}
           GH_ACTOR: ${{ github.actor }}
           GH_RUN_ID: ${{ github.run_id }}
@@ -269,10 +257,10 @@ jobs:
           GH_SERVER_URL: ${{ github.server_url }}
           GH_REPOSITORY: ${{ github.repository }}
           GH_REF_NAME: ${{ github.ref_name }}
+          GH_REF_TYPE: ${{ github.ref_type }}
         run: |
           set -eo pipefail
 
-          # Icons
           icon_bool () { [ "$1" = "true" ] && echo "🟢" || echo "🔴"; }
           icon_tri () {
             case "$1" in
@@ -283,12 +271,10 @@ jobs:
             esac
           }
 
-          # Build status circles (from publish step)
-          DAILY_ICON="$(icon_tri "${DATE_OK:-false}")"
+          DATE_ICON="$(icon_tri "${DATE_OK:-false}")"
           LATEST_ICON="$(icon_tri "${LATEST_OK:-false}")"
-          STABLE_ICON="$(icon_tri "${STABLE_OK:-skipped}")"
+          TAG_ICON="$(icon_tri "${TAG_OK:-skipped}")"
 
-          # Event line parts
           case "${GH_EVENT}" in
             workflow_dispatch) RUN_TYPE="🧩 Manual Trigger" ;;
             push) RUN_TYPE="🔁 Push" ;;
@@ -296,29 +282,25 @@ jobs:
             *) RUN_TYPE="${GH_EVENT}" ;;
           esac
           RUN_URL="${GH_SERVER_URL}/${GH_REPOSITORY}/actions/runs/${GH_RUN_ID}"
-
-          # Timestamp (UTC)
           NOW_UTC="$(date -u +'%Y-%m-%d %H:%M')"
 
-          # Directory tree (fallback if tree missing)
           TREE_OUT="/tmp/module_tree.txt"
           if command -v tree >/dev/null 2>&1; then
             tree -a -I ".terraform|.git|.DS_Store" -n "${MODULE_DIR}" > "${TREE_OUT}" || echo "(tree failed)" > "${TREE_OUT}"
           else
-            echo "(tree not available)"; find "${MODULE_DIR}" -maxdepth 2 -printf "%P\n" > "${TREE_OUT}"
+            find "${MODULE_DIR}" -maxdepth 2 -printf "%P\n" > "${TREE_OUT}"
           fi
 
-          # Compose summary markdown
           SUMMARY_FILE="$(mktemp)"
 
           {
             echo "## 📋 ${MODULE_NAME} Build Report — ${NOW_UTC} UTC"
             echo ""
-            echo "Triggered by: @${GH_ACTOR} · Branch: ${GH_REF_NAME} · Run: ${RUN_TYPE} ([#${GH_RUN_NUMBER}](${RUN_URL}))"
+            echo "Triggered by: @${GH_ACTOR} · Ref: ${GH_REF_NAME} (${GH_REF_TYPE}) · Run: ${RUN_TYPE} ([#${GH_RUN_NUMBER}](${RUN_URL}))"
             echo ""
-            echo "${DAILY_ICON} Daily Build"
+            echo "${DATE_ICON} Date-based Build"
             echo "${LATEST_ICON} Latest Build"
-            echo "${STABLE_ICON} Stable Build"
+            echo "${TAG_ICON} Git Tag Build"
             echo ""
             echo "### 🔎 Configuration Context"
             echo ""
@@ -340,16 +322,16 @@ jobs:
             echo "| Key | Value |"
             echo "|---|---|"
             echo "| Date Path | \`${DATE_PATH}\` |"
-            echo "| Publish Stable | \`${PUBLISH_STABLE}\` |"
+            echo "| Git Tag Path | \`${TAG_PATH:-not a tag run}\` |"
             echo ""
             echo "### 📦 Published Paths"
             echo ""
-            echo "${DAILY_ICON} 📅 Daily:  \`s3://${S3_BUCKET}/${MODULE_NAME}/${DATE_PATH}/\`"
+            echo "${DATE_ICON} 📅 Date-based: \`s3://${S3_BUCKET}/${MODULE_NAME}/${DATE_PATH}/\`"
             echo "${LATEST_ICON} 🏷️ Latest: \`s3://${S3_BUCKET}/${MODULE_NAME}/latest/\`"
-            if [ "${PUBLISH_STABLE}" = "true" ]; then
-              echo "${STABLE_ICON} 🌟 Stable: \`s3://${S3_BUCKET}/${MODULE_NAME}/stable/\`"
+            if [ -n "${TAG_PATH:-}" ]; then
+              echo "${TAG_ICON} 🧷 Git Tag: \`s3://${S3_BUCKET}/${MODULE_NAME}/${TAG_PATH}/\`"
             else
-              echo "⚪️ 🌟 Stable: *(not updated this run)*"
+              echo "⚪️ 🧷 Git Tag: *(not a tag run)*"
             fi
             echo ""
             echo "#### 📂 Module Directory Structure"
@@ -365,7 +347,7 @@ jobs:
             echo "| Bucket access | $(icon_bool "${PREFLIGHT_OK:-false}") | \`head-bucket\` succeeded (${PREFLIGHT_SECS:-0}s) |"
             echo "| Terraform Validate | 🟢 | Passed (${VALIDATE_SECS:-0}s) |"
             echo "| Docs (backup) | $([ "${DOCS_GENERATED:-false}" = "true" ] && echo "🟢" || echo "⚪️") | $([ "${DOCS_GENERATED:-false}" = "true" ] && echo "Generated README.md via terraform-docs (${TFDOCS_SECS:-0}s)" || echo "Not generated (existing README or terraform-docs unavailable)") |"
-            echo "| Cleanup & Upload | 🟢 | All previous files cleared and replaced (${PUBLISH_SECS:-0}s) |"
+            echo "| Cleanup & Upload | 🟢 | Previous files cleared and replaced (${PUBLISH_SECS:-0}s) |"
             echo ""
             echo "### 📘 Terraform Docs (Module Overview)"
             echo ""
@@ -376,7 +358,7 @@ jobs:
             fi
             echo ""
             echo "---"
-            echo "🧾 Generated by Terraform Module Publisher v1.0"
+            echo "🧾 Generated by Terraform Module Publisher v2.0"
             echo "🕓 Completed at ${NOW_UTC} UTC"
             echo "📍 Environment: production"
           } >> "${SUMMARY_FILE}"
