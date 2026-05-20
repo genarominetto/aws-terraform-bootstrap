@@ -1,0 +1,26 @@
+name: Terraform Operations
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'Terraform Action'
+        required: true
+        default: 'plan'
+        type: choice
+        options:
+          - plan
+          - apply
+          - destroy
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    uses: PLACEHOLDER_GITHUB_USER_IDENTIFIER/reusable-workflows/.github/workflows/terraform-operations.yml@main
+    with:
+      terraform_action: ${{ inputs.action }}
+      # Optional: Override other defaults if necessary
+

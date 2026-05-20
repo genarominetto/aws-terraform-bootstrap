@@ -1,0 +1,20 @@
+{
+  "name": "aws-terraform-dev",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": "..",
+    "args": {
+      "USERNAME": "vscode"
+    }
+  },
+  "remoteUser": "vscode",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "HashiCorp.terraform",
+        "AmazonWebServices.aws-toolkit-vscode"
+      ]
+    }
+  },
+  "postStartCommand": "bash .devcontainer/scripts/aws-init.sh"
+}
