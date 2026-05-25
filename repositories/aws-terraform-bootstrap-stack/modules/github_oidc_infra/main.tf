@@ -28,7 +28,6 @@ data "aws_iam_policy_document" "trust_oidc" {
       values = [
         "repo:${var.github_owner}/${var.github_repository_pattern}:ref:refs/heads/*",
         "repo:${var.github_owner}/${var.github_repository_pattern}:ref:refs/tags/*",
-        "repo:${var.github_owner}/${var.github_repository_pattern}:pull_request",
         "repo:${var.github_owner}/${var.github_repository_pattern}:environment:*",
       ]
     }
