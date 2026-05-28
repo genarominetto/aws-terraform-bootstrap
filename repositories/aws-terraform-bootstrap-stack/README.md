@@ -46,13 +46,13 @@ There is no DynamoDB lock table in this version of the template.
 
 The modules bucket stores published Terraform modules.
 
-The `tfmod-aws-sqs-queue` repository publishes its `module/` directory to this bucket. The example queue stack consumes that module from an S3 URL, for example:
+The `tfmod-aws-sqs-queue` repository publishes its `module/` directory as ZIP artifacts in this bucket. The example queue stack consumes the ZIP artifact directly from an S3 URL, for example:
 
 ```hcl
-source = "s3::https://PLACEHOLDER_S3_MODULES_BUCKET.s3.PLACEHOLDER_AWS_REGION.amazonaws.com/tfmod-aws-sqs-queue/latest"
+source = "s3::https://PLACEHOLDER_S3_MODULES_BUCKET.s3.PLACEHOLDER_AWS_REGION.amazonaws.com/tfmod-aws-sqs-queue/latest.zip"
 ```
 
-This keeps module distribution explicit and inspectable.
+This keeps module distribution explicit and inspectable while using Terraform S3 module sources that point at archive objects.
 
 ### GitHub OIDC provider and IAM role
 

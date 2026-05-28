@@ -17,13 +17,21 @@ The module pins:
 
 ## Publishing behavior
 
-The GitHub workflow publishes the contents of `module/` to the S3 modules bucket through the reusable module publishing workflow.
+The GitHub workflow packages the contents of `module/` as a ZIP archive through the reusable module publishing workflow. Each published version is uploaded to the S3 modules bucket as a single ZIP object, and Terraform consumers reference that archive directly.
 
-| Event | Published paths |
+| Event | Published ZIP artifacts |
 |---|---|
-| branch push | `latest`, date-based path |
-| Git tag push | `latest`, date-based path, Git tag path |
-| manual dispatch | `latest`, date-based path |
+| branch push | `latest.zip`, `YYYY-MM-DD.zip` |
+| Git tag push | `latest.zip`, `YYYY-MM-DD.zip`, `v1.0.0.zip` |
+| manual dispatch | `latest.zip`, `YYYY-MM-DD.zip` |
+
+Example S3 object keys:
+
+```text
+tfmod-aws-sqs-queue/latest.zip
+tfmod-aws-sqs-queue/2026-05-28.zip
+tfmod-aws-sqs-queue/v1.0.0.zip
+```
 
 The `stable` path is not published.
 
@@ -34,4 +42,4 @@ git tag v1.0.0
 git push origin v1.0.0
 ```
 
-That tag push publishes a module path based on `v1.0.0`.
+That tag push publishes the `tfmod-aws-sqs-queue/v1.0.0.zip` module artifact.

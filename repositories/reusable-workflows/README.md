@@ -38,14 +38,24 @@ Purpose:
 
 - install Terraform CLI `1.15.3`
 - validate the module under `module/`
-- publish the module directory to the S3 modules bucket
+- package the module under `module/` as a ZIP archive
+- upload each version as a single S3 object to the S3 modules bucket
+- let Terraform consumers read the ZIP artifact directly through the `s3::https://.../*.zip` module source syntax
 
 Publishing behavior:
 
-| Event from caller | Published paths |
+| Event from caller | Published ZIP artifacts |
 |---|---|
-| branch push | `latest`, date-based path |
-| Git tag push | `latest`, date-based path, Git tag path |
-| manual dispatch | `latest`, date-based path |
+| branch push | `latest.zip`, `YYYY-MM-DD.zip` |
+| Git tag push | `latest.zip`, `YYYY-MM-DD.zip`, `v1.0.0.zip` |
+| manual dispatch | `latest.zip`, `YYYY-MM-DD.zip` |
 
-The `stable` publishing path is intentionally removed.
+Example S3 object keys:
+
+```text
+tfmod-aws-sqs-queue/latest.zip
+tfmod-aws-sqs-queue/2026-05-28.zip
+tfmod-aws-sqs-queue/v1.0.0.zip
+```
+
+The workflow verifies publication with `head-object` against each ZIP object. The `stable` publishing path is intentionally removed.
