@@ -42,7 +42,7 @@ jobs:
         run: |
           set -euo pipefail
           echo "MODULE_NAME=${GITHUB_REPOSITORY##*/}" >> "$GITHUB_ENV"
-          echo "DATE_PATH=$(date -u +'%Y/%m/%d')" >> "$GITHUB_ENV"
+          echo "DATE_PATH=$(date -u +'%Y-%m-%d')" >> "$GITHUB_ENV"
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             echo "TAG_PATH=${GITHUB_REF_NAME}" >> "$GITHUB_ENV"
             echo "IS_TAG=true" >> "$GITHUB_ENV"
@@ -168,13 +168,16 @@ jobs:
           fi
           echo "path=${OUT}" >> "$GITHUB_OUTPUT"
 
-      - name: "📦 Install tree (for directory structure)"
+      - name: "📦 Install packaging tools"
         shell: bash
         run: |
           set -euo pipefail
-          if ! command -v tree >/dev/null 2>&1; then
+          missing=()
+          command -v tree >/dev/null 2>&1 || missing+=(tree)
+          command -v zip >/dev/null 2>&1 || missing+=(zip)
+          if [ "${#missing[@]}" -gt 0 ]; then
             sudo apt-get update -y
-            sudo apt-get install -y tree
+            sudo apt-get install -y "${missing[@]}"
           fi
 
       - name: "🚚 Publish to S3"
@@ -196,41 +199,46 @@ jobs:
           rm -rf "$SRC_DIR/.terraform" || true
           rm -f  "$SRC_DIR/.terraform.lock.hcl" || true
 
-          sync_prefix () {
-            local prefix="$1"
-            local dest="s3://${BUCKET}/${MOD_NAME}/${prefix}/"
-            echo ">> Clearing ${dest}"
-            aws s3 rm "${dest}" --recursive || true
-            echo ">> Syncing to ${dest}"
-            aws s3 sync "${SRC_DIR}/" "${dest}" \
-              --delete \
-              --only-show-errors \
-              --exclude ".terraform/*" \
-              --exclude ".terraform.lock.hcl" \
-              --exclude ".DS_Store" \
-              --exclude "*/.DS_Store"
+          ZIP_FILE="/tmp/${MOD_NAME}.zip"
+          rm -f "${ZIP_FILE}"
+
+          echo ">> Packaging ${SRC_DIR} as ${ZIP_FILE}"
+          (
+            cd "${SRC_DIR}"
+            zip -r "${ZIP_FILE}" . \
+              -x ".terraform/*" \
+              -x ".terraform.lock.hcl" \
+              -x ".DS_Store" \
+              -x "*/.DS_Store"
+          )
+
+          upload_zip () {
+            local object_name="$1"
+            local key="${MOD_NAME}/${object_name}.zip"
+            local dest="s3://${BUCKET}/${key}"
+            echo ">> Uploading ${dest}"
+            aws s3 cp "${ZIP_FILE}" "${dest}" --only-show-errors
+            aws s3api head-object --bucket "${BUCKET}" --key "${key}" >/dev/null
           }
 
           DATE_OK="false"
           LATEST_OK="false"
           TAG_OK="skipped"
 
-          if sync_prefix "${DATE_PATH}"; then DATE_OK="true"; fi
-          if sync_prefix "latest"; then LATEST_OK="true"; fi
+          if upload_zip "${DATE_PATH}"; then DATE_OK="true"; fi
+          if upload_zip "latest"; then LATEST_OK="true"; fi
           if [ "${IS_TAG}" = "true" ]; then
-            if sync_prefix "${TAG_PATH}"; then TAG_OK="true"; else TAG_OK="false"; fi
+            if upload_zip "${TAG_PATH}"; then TAG_OK="true"; else TAG_OK="false"; fi
           fi
 
-          DATE_COUNT_RAW="$(aws s3api list-objects-v2 --bucket "${BUCKET}" --prefix "${MOD_NAME}/${DATE_PATH}/" --query 'KeyCount' --output text || echo 0)"
-          if [ "${DATE_COUNT_RAW}" = "None" ] || [ -z "${DATE_COUNT_RAW}" ]; then DATE_COUNT_RAW=0; fi
-          DATE_COUNT="${DATE_COUNT_RAW}"
+          ZIP_SIZE="$(stat -c%s "${ZIP_FILE}")"
 
           T1=$(date +%s)
           echo "date_ok=${DATE_OK}" >> "$GITHUB_OUTPUT"
           echo "latest_ok=${LATEST_OK}" >> "$GITHUB_OUTPUT"
           echo "tag_ok=${TAG_OK}" >> "$GITHUB_OUTPUT"
           echo "tag_path=${TAG_PATH}" >> "$GITHUB_OUTPUT"
-          echo "date_count=${DATE_COUNT}" >> "$GITHUB_OUTPUT"
+          echo "zip_size=${ZIP_SIZE}" >> "$GITHUB_OUTPUT"
           echo "secs=$((T1-T0))" >> "$GITHUB_OUTPUT"
 
       - name: "🧾 Build Report (file)"
@@ -248,7 +256,7 @@ jobs:
           LATEST_OK: ${{ steps.publish.outputs.latest_ok }}
           TAG_OK: ${{ steps.publish.outputs.tag_ok }}
           TAG_PATH: ${{ steps.publish.outputs.tag_path }}
-          DATE_COUNT: ${{ steps.publish.outputs.date_count }}
+          ZIP_SIZE: ${{ steps.publish.outputs.zip_size }}
           TFDOCS_REPORT_PATH: ${{ steps.tfdocs_report.outputs.path }}
           GH_EVENT: ${{ github.event_name }}
           GH_ACTOR: ${{ github.actor }}
@@ -324,12 +332,12 @@ jobs:
             echo "| Date Path | \`${DATE_PATH}\` |"
             echo "| Git Tag Path | \`${TAG_PATH:-not a tag run}\` |"
             echo ""
-            echo "### 📦 Published Paths"
+            echo "### 📦 Published ZIP Artifacts"
             echo ""
-            echo "${DATE_ICON} 📅 Date-based: \`s3://${S3_BUCKET}/${MODULE_NAME}/${DATE_PATH}/\`"
-            echo "${LATEST_ICON} 🏷️ Latest: \`s3://${S3_BUCKET}/${MODULE_NAME}/latest/\`"
+            echo "${DATE_ICON} 📅 Date-based: \`s3://${S3_BUCKET}/${MODULE_NAME}/${DATE_PATH}.zip\`"
+            echo "${LATEST_ICON} 🏷️ Latest: \`s3://${S3_BUCKET}/${MODULE_NAME}/latest.zip\`"
             if [ -n "${TAG_PATH:-}" ]; then
-              echo "${TAG_ICON} 🧷 Git Tag: \`s3://${S3_BUCKET}/${MODULE_NAME}/${TAG_PATH}/\`"
+              echo "${TAG_ICON} 🧷 Git Tag: \`s3://${S3_BUCKET}/${MODULE_NAME}/${TAG_PATH}.zip\`"
             else
               echo "⚪️ 🧷 Git Tag: *(not a tag run)*"
             fi
@@ -347,7 +355,7 @@ jobs:
             echo "| Bucket access | $(icon_bool "${PREFLIGHT_OK:-false}") | \`head-bucket\` succeeded (${PREFLIGHT_SECS:-0}s) |"
             echo "| Terraform Validate | 🟢 | Passed (${VALIDATE_SECS:-0}s) |"
             echo "| Docs (backup) | $([ "${DOCS_GENERATED:-false}" = "true" ] && echo "🟢" || echo "⚪️") | $([ "${DOCS_GENERATED:-false}" = "true" ] && echo "Generated README.md via terraform-docs (${TFDOCS_SECS:-0}s)" || echo "Not generated (existing README or terraform-docs unavailable)") |"
-            echo "| Cleanup & Upload | 🟢 | Previous files cleared and replaced (${PUBLISH_SECS:-0}s) |"
+            echo "| Package & Upload | 🟢 | ZIP artifact created (${ZIP_SIZE:-0} bytes), uploaded, and verified with head-object (${PUBLISH_SECS:-0}s) |"
             echo ""
             echo "### 📘 Terraform Docs (Module Overview)"
             echo ""

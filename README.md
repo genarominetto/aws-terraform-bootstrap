@@ -10,7 +10,7 @@ The goal is not to hide the workflow. Students should see the important moving p
 - a Terraform modules bucket
 - GitHub OIDC federation
 - reusable GitHub Actions workflows
-- S3-based Terraform module publishing and consumption
+- S3-based Terraform module ZIP artifact publishing and consumption
 
 ## 1. Prerequisites
 
@@ -194,13 +194,27 @@ Terraform stack repositories:
 | manual dispatch with `apply` | `apply` |
 | manual dispatch with `destroy` | `destroy` |
 
-Module repository publishing:
+Module repository publishing packages `module/` as a ZIP archive and uploads one S3 object per published version. Date-based artifacts use `YYYY-MM-DD` in UTC.
 
-| Event | Published module paths |
+| Event | Published module artifacts |
 |---|---|
-| branch push | `latest`, date-based path |
-| Git tag push | `latest`, date-based path, Git tag path |
-| manual dispatch | `latest`, date-based path |
+| branch push | `latest.zip`, `YYYY-MM-DD.zip` |
+| Git tag push | `latest.zip`, `YYYY-MM-DD.zip`, `v1.0.0.zip` |
+| manual dispatch | `latest.zip`, `YYYY-MM-DD.zip` |
+
+Example published keys:
+
+```text
+tfmod-aws-sqs-queue/latest.zip
+tfmod-aws-sqs-queue/2026-05-28.zip
+tfmod-aws-sqs-queue/v1.0.0.zip
+```
+
+Terraform consumers reference the archive object directly:
+
+```hcl
+source = "s3::https://PLACEHOLDER_S3_MODULES_BUCKET.s3.PLACEHOLDER_AWS_REGION.amazonaws.com/tfmod-aws-sqs-queue/latest.zip"
+```
 
 The previous `stable` publishing path has been removed.
 
@@ -208,7 +222,7 @@ The previous `stable` publishing path has been removed.
 
 1. In `reusable-workflows`, no manual operation is required.
 2. In `aws-terraform-bootstrap-stack`, pushes run `plan` automatically. Run manual `apply` after reviewing the plan.
-3. In `tfmod-aws-sqs-queue`, push to publish the module to S3. Push a Git tag such as `v1.0.0` to publish that tag path as well.
+3. In `tfmod-aws-sqs-queue`, push to publish the module ZIP artifacts to S3. Push a Git tag such as `v1.0.0` to publish `v1.0.0.zip` as well.
 4. In `aws-my-example-queue`, pushes run `plan` automatically. Run manual `apply` after the module has been published.
 
 Workflows:
@@ -217,7 +231,7 @@ Workflows:
 - assume IAM role `github-actions-admin-role`
 - use the S3 backend for state
 - use S3-native backend lockfiles
-- read the SQS module from the modules bucket
+- read the SQS module ZIP artifact from the modules bucket
 
 ## 11. Remove the temporary IAM user and secrets
 
@@ -235,4 +249,5 @@ From this point forward, use Terraform through GitHub Actions or through an OIDC
 - S3 backends use `use_lockfile = true`.
 - The DynamoDB lock table placeholder is removed.
 - Module publishing no longer writes a `stable` path.
+- Module publishing writes ZIP artifacts such as `latest.zip`, `YYYY-MM-DD.zip`, and `v1.0.0.zip` instead of expanded S3 prefix trees.
 - Terraform stack repositories run `plan` automatically on push.
