@@ -3,7 +3,6 @@ provider "aws" {
 
   default_tags {
     tags = {
-      Environment = var.environment
       project_url = var.project_url
     }
   }

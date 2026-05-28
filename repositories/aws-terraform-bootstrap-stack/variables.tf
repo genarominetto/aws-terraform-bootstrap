@@ -9,9 +9,3 @@ variable "aws_region" {
   type        = string
   default     = "PLACEHOLDER_AWS_REGION"
 }
-
-variable "environment" {
-  description = "Deployment environment"
-  type        = string
-  default     = "prod"
-}
