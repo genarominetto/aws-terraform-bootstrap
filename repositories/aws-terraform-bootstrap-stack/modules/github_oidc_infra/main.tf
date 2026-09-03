@@ -25,10 +25,17 @@ data "aws_iam_policy_document" "trust_oidc" {
     condition {
       test     = "StringLike"
       variable = "token.actions.githubusercontent.com:sub"
+
       values = [
+        # Legacy GitHub OIDC subject shape
         "repo:${var.github_owner}/${var.github_repository_pattern}:ref:refs/heads/*",
         "repo:${var.github_owner}/${var.github_repository_pattern}:ref:refs/tags/*",
         "repo:${var.github_owner}/${var.github_repository_pattern}:environment:*",
+
+        # New immutable GitHub OIDC subject shape
+        "repo:${var.github_owner}@${var.github_owner_id}/${var.github_repository_pattern}@*:ref:refs/heads/*",
+        "repo:${var.github_owner}@${var.github_owner_id}/${var.github_repository_pattern}@*:ref:refs/tags/*",
+        "repo:${var.github_owner}@${var.github_owner_id}/${var.github_repository_pattern}@*:environment:*",
       ]
     }
 
