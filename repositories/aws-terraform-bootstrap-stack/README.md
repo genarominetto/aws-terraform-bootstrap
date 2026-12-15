@@ -64,6 +64,15 @@ github-actions-admin-role
 
 The reusable workflows assume this role through GitHub OIDC. This removes the need for long-lived AWS access keys in GitHub.
 
+Before running the bootstrap stack, replace both GitHub owner placeholders:
+
+- `PLACEHOLDER_GITHUB_USER_IDENTIFIER`: GitHub user or organization login.
+- `PLACEHOLDER_GITHUB_OWNER_ID`: numeric ID of the same user or organization.
+
+The IAM trust policy supports legacy and immutable OIDC subject formats. The immutable format includes numeric owner and repository IDs. The module requires the owner ID while retaining wildcard repository matching.
+
+See the [GitHub OIDC reference](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims) for details.
+
 ## Local bootstrap phase
 
 From this repository directory:
