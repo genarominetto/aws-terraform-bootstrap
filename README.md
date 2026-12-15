@@ -36,11 +36,14 @@ Keys:
 - `PLACEHOLDER_S3_BACKEND_BUCKET`
 - `PLACEHOLDER_S3_MODULES_BUCKET`
 - `PLACEHOLDER_GITHUB_USER_IDENTIFIER`
+- `PLACEHOLDER_GITHUB_OWNER_ID`
 - `PLACEHOLDER_AWS_REGION`
 - `PLACEHOLDER_AWS_ACCOUNT_ID`
 
 Notes:
 
+- The GitHub owner identifier is the user or organization login.
+- The GitHub owner ID is its numeric account ID, not its login, repository ID, or GraphQL node ID. Open `https://api.github.com/users/OWNER` in a browser (replace `OWNER` with the login) and copy the `id` field as a quoted string into `PLACEHOLDERS.json`.
 - S3 bucket names must be globally unique.
 - Use a fixed personal, team, or organization prefix for the two S3 bucket names.
 - There is no DynamoDB lock table placeholder. Terraform state locking uses the S3 backend `use_lockfile = true` setting.
