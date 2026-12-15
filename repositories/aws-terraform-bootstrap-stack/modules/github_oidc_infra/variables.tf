@@ -3,6 +3,11 @@ variable "github_owner" {
   type        = string
 }
 
+variable "github_owner_id" {
+  description = "Numeric GitHub owner ID used in immutable OIDC subject claims"
+  type        = string
+}
+
 variable "github_repository_pattern" {
   description = "Pattern for repositories under owner"
   type        = string

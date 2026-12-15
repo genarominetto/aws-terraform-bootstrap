@@ -27,6 +27,7 @@ module "github_oidc_infra" {
   source = "./modules/github_oidc_infra"
 
   github_owner              = "PLACEHOLDER_GITHUB_USER_IDENTIFIER"
+  github_owner_id           = "PLACEHOLDER_GITHUB_OWNER_ID"
   github_repository_pattern = "*"
   github_role_name          = "github-actions-admin-role"
   github_role_description   = "Admin role for GitHub Actions via OIDC"
